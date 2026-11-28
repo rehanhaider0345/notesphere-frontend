@@ -1,335 +1,497 @@
-import React, { useState, useCallback, useEffect } from 'react'
-import Header from './components/Header'
-import NoteList from './components/NoteList'
-import NoteEditorModal from './components/NoteEditorModal'
-import ConfirmModal from './components/ConfirmModal'
-import FloatingBin from './components/FloatingBin'
-import SessionHistory from './components/SessionHistory'
-import BinModal from './components/BinModal'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
+import { Plus, Star, NotebookPen, SearchX, Trash2, X, CalendarDays, LogOut } from 'lucide-react'
+import { format } from 'date-fns'
+
+import Sidebar from './components/Sidebar'
+import { Topbar, ViewTools } from './components/Topbar'
+import NoteCard from './components/NoteCard'
+import NoteEditor from './components/NoteEditor'
+import BinView from './components/BinView'
+import DropZone from './components/DropZone'
+import SessionsModal from './components/SessionsModal'
+import ConfirmDialog from './components/ui/ConfirmDialog'
+import { SkeletonGrid, EmptyState } from './components/States'
 import { useNotes } from './context/NotesContext'
-import { useTheme } from './context/ThemeContext'
+import { useToast } from './context/ToastContext'
+import { parseDate, greeting } from './utils/format'
+import API_BASE from './config/api'
+
+const usePersisted = (key, initial) =>
+{
+  const [value, setValue] = useState(() => localStorage.getItem(key) ?? initial)
+  useEffect(() => localStorage.setItem(key, value), [key, value])
+  return [value, setValue]
+}
+
+const useMedia = (query) =>
+{
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches)
+  useEffect(() =>
+  {
+    const mq = window.matchMedia(query)
+    const fn = (e) => setMatch(e.matches)
+    mq.addEventListener('change', fn)
+    return () => mq.removeEventListener('change', fn)
+  }, [query])
+  return match
+}
+
+const time = (v) => parseDate(v)?.getTime() || 0
+
+const SORTERS = {
+  updated: (a, b) => time(b.updatedAt) - time(a.updatedAt),
+  created: (a, b) => time(b.createdAt) - time(a.createdAt),
+  title: (a, b) => (a.title || 'zzz').localeCompare(b.title || 'zzz', undefined, { sensitivity: 'base' }),
+  color: (a, b) => (a.color || '~').localeCompare(b.color || '~') || time(b.updatedAt) - time(a.updatedAt)
+}
+
+const matches = (note, q) =>
+  !q ||
+  note.title.toLowerCase().includes(q) ||
+  note.contentMd.toLowerCase().includes(q) ||
+  note.tags.some(t => t.toLowerCase().includes(q))
+
+const gridMotion = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.045, delayChildren: 0.05 } }
+}
 
 function App({ user, setUser })
 {
-  const {
-    notes,
-    addNote,
-    updateNote,
-    deleteNote,
-    fetchBinNotes
-  } = useNotes()
+  const { notes, binNotes, loading, addNote, updateNote, togglePin, deleteNote, restoreNote } = useNotes()
+  const toast = useToast()
 
-  const { theme } = useTheme()
-  
-  // ================= STATE =================
+  // ---------------- UI state ----------------
+  const [view, setView] = useState('all') // all | important | bin
   const [search, setSearch] = useState('')
-  const [selectedTags, setSelectedTags] = useState([])
-
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [editorMode, setEditorMode] = useState('add')
-  const [editorNoteId, setEditorNoteId] = useState(null)
-
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const [pendingDeleteId, setPendingDeleteId] = useState(null)
-
-  const [binOpen, setBinOpen] = useState(false)
-  const [showSessions, setShowSessions] = useState(false)
-
-  const [hoveredNoteId, setHoveredNoteId] = useState(null)
-
-  // 🔥 DRAG STATE (CRITICAL)
+  const [activeTags, setActiveTags] = useState([])
+  const [sort, setSort] = usePersisted('ns-sort', 'updated')
+  const [layout, setLayout] = usePersisted('ns-layout', 'grid')
+  const [collapsedPref, setCollapsedPref] = usePersisted('ns-sidebar', 'open')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [editor, setEditor] = useState({ open: false, noteId: null, key: 0 })
+  const [sessionsOpen, setSessionsOpen] = useState(false)
+  const [logoutOpen, setLogoutOpen] = useState(false)
   const [draggingId, setDraggingId] = useState(null)
+  const [scrolled, setScrolled] = useState(false)
 
-  const isDark = theme === 'dark'
+  const searchRef = useRef(null)
+  const isMobile = useMedia('(max-width: 760px)')
+  const isTablet = useMedia('(max-width: 1100px)')
+  const collapsed = !isMobile && (collapsedPref === 'collapsed' || (isTablet && collapsedPref !== 'open-forced'))
 
-  // ================= RESET =================
   useEffect(() =>
   {
-    if (!user)
-    {
-      setSelectedTags([])
-      setSearch('')
-    }
-  }, [user])
-  
-  useEffect(() => 
-  {
-    document.title = "NoteSphere"
+    document.title = 'NoteSphere'
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  // ================= BIN LOAD =================
-  useEffect(() =>
+  // ---------------- derived data ----------------
+  const tagStats = useMemo(() =>
   {
-    if (binOpen)
-    {
-      fetchBinNotes()
-    }
-  }, [binOpen, fetchBinNotes])
-
-  // ================= TAGS =================
-  const getAllTags = useCallback(() =>
-  {
-    const set = new Set()
-    notes.forEach(n => n.tags?.forEach(t => set.add(t)))
-    return Array.from(set).sort()
+    const map = new Map()
+    notes.forEach(n => n.tags.forEach(t => map.set(t, (map.get(t) || 0) + 1)))
+    return [...map.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
   }, [notes])
 
-  const allTags = getAllTags()
+  const allTagNames = useMemo(() => tagStats.map(t => t.name), [tagStats])
 
-  // ================= FILTER =================
-  const filteredNotes = notes.filter(note =>
+  // drop filters for tags that no longer exist
+  useEffect(() =>
   {
-    const searchMatch =
-      note.title.toLowerCase().includes(search.toLowerCase()) ||
-      note.contentMd.toLowerCase().includes(search.toLowerCase())
+    setActiveTags(prev => prev.filter(t => allTagNames.includes(t)))
+  }, [allTagNames])
 
-    if (!searchMatch) return false
-    if (selectedTags.length === 0) return true
+  const q = search.trim().toLowerCase()
 
-    return note.tags?.some(tag => selectedTags.includes(tag))
-  })
-
-  const editorNote =
-    editorMode === 'edit'
-      ? notes.find(n => n.id === editorNoteId)
-      : null
-
-  // ================= DELETE =================
-  const handleDelete = () =>
+  const visible = useMemo(() =>
   {
-    if (pendingDeleteId)
+    const base = view === 'important' ? notes.filter(n => n.pinned) : notes
+    return base
+      .filter(n => matches(n, q))
+      .filter(n => activeTags.length === 0 || n.tags.some(t => activeTags.includes(t)))
+      .sort(SORTERS[sort] || SORTERS.updated)
+  }, [notes, view, q, activeTags, sort])
+
+  const pinnedSection = view === 'all' ? visible.filter(n => n.pinned) : []
+  const otherSection = view === 'all' ? visible.filter(n => !n.pinned) : visible
+
+  const visibleBin = useMemo(
+    () => binNotes.filter(n => matches(n, q)).sort((a, b) => time(b.deletedAt) - time(a.deletedAt)),
+    [binNotes, q]
+  )
+
+  const counts = {
+    all: notes.length,
+    important: notes.filter(n => n.pinned).length,
+    bin: binNotes.length
+  }
+
+  // ---------------- actions ----------------
+  const openEditor = useCallback((noteId = null) =>
+  {
+    setDrawerOpen(false)
+    setEditor(e => ({ open: true, noteId, key: e.key + 1 }))
+  }, [])
+
+  const closeEditor = useCallback(() => setEditor(e => ({ ...e, open: false })), [])
+
+  const navigate = (key) =>
+  {
+    setView(key)
+    setDrawerOpen(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const toggleTag = useCallback((tag) =>
+  {
+    setView(v => (v === 'bin' ? 'all' : v))
+    setActiveTags(prev => (prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]))
+  }, [])
+
+  const handlePin = useCallback(async (id) =>
+  {
+    const next = await togglePin(id)
+    if (next === null) toast('Could not update note', { type: 'error' })
+    else toast(next ? 'Marked as important' : 'Removed from important', { type: 'info' })
+  }, [togglePin, toast])
+
+  const handleDelete = useCallback(async (id) =>
+  {
+    if (await deleteNote(id))
     {
-      deleteNote(pendingDeleteId)
+      toast('Note moved to bin', {
+        action: {
+          label: 'Undo',
+          onClick: async () =>
+          {
+            await restoreNote(id)
+            toast('Note restored')
+          }
+        }
+      })
+    }
+    else toast('Could not delete note', { type: 'error' })
+  }, [deleteNote, restoreNote, toast])
+
+  const handleDuplicate = useCallback(async (note) =>
+  {
+    const id = await addNote({
+      title: note.title ? `${note.title} (copy)` : '',
+      contentMd: note.contentMd,
+      color: note.color,
+      tags: note.tags
+    })
+    toast(id ? 'Note duplicated' : 'Could not duplicate note', { type: id ? 'success' : 'error' })
+  }, [addNote, toast])
+
+  const handleColor = useCallback(async (note, color) =>
+  {
+    if (note.color === color) return
+    await updateNote(note.id, { title: note.title, contentMd: note.contentMd, color, tags: note.tags })
+  }, [updateNote])
+
+  const logout = async () =>
+  {
+    const sessionId = localStorage.getItem('session_id')
+    try
+    {
+      if (sessionId)
+      {
+        await fetch(`${API_BASE}/logout.php`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: Number(sessionId) })
+        })
+      }
+    }
+    catch (err)
+    {
+      console.log('Logout API error:', err)
+    }
+    localStorage.removeItem('user')
+    localStorage.removeItem('session_id')
+    setUser(null)
+  }
+
+  // ---------------- keyboard shortcuts ----------------
+  useEffect(() =>
+  {
+    const onKey = (e) =>
+    {
+      const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable
+      const mod = e.metaKey || e.ctrlKey
+
+      if (mod && e.key.toLowerCase() === 'k')
+      {
+        e.preventDefault()
+        searchRef.current?.focus()
+        searchRef.current?.select()
+        return
+      }
+      if (typing || mod || editor.open) return
+
+      if (e.key === '/')
+      {
+        e.preventDefault()
+        searchRef.current?.focus()
+      }
+      else if (e.key.toLowerCase() === 'n')
+      {
+        e.preventDefault()
+        openEditor()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editor.open, openEditor])
+
+  // ---------------- render helpers ----------------
+  const cardProps = {
+    onOpen: openEditor,
+    onTogglePin: handlePin,
+    onDelete: handleDelete,
+    onDuplicate: handleDuplicate,
+    onColor: handleColor,
+    onTagClick: toggleTag,
+    activeTags,
+    onDragStart: setDraggingId,
+    onDragEnd: () => setDraggingId(null)
+  }
+
+  const renderGrid = (list, gridKey) => (
+    <motion.div
+      key={gridKey}
+      className={`notes-grid${layout === 'list' ? ' list' : ''}`}
+      variants={gridMotion}
+      initial="hidden"
+      animate="show"
+    >
+      <AnimatePresence mode="popLayout">
+        {list.map(note => (
+          <NoteCard key={note.id} note={note} dragging={draggingId === note.id} {...cardProps} />
+        ))}
+      </AnimatePresence>
+    </motion.div>
+  )
+
+  const titles = {
+    all: 'All notes',
+    important: 'Important',
+    bin: 'Recycle bin'
+  }
+
+  const filtering = q || activeTags.length > 0
+
+  const renderNotes = () =>
+  {
+    if (loading) return <SkeletonGrid list={layout === 'list'} />
+
+    if (visible.length === 0)
+    {
+      if (filtering)
+      {
+        return (
+          <EmptyState
+            icon={SearchX}
+            title="No matching notes"
+            text={q ? `Nothing matches “${search.trim()}”. Try another word or clear the filters.` : 'No notes have the selected tags.'}
+            action={
+              <button className="btn btn-secondary" onClick={() => { setSearch(''); setActiveTags([]) }}>
+                <X size={16} /> Clear filters
+              </button>
+            }
+          />
+        )
+      }
+
+      if (view === 'important')
+      {
+        return (
+          <EmptyState
+            icon={Star}
+            title="No important notes yet"
+            text="Tap the star on any note to keep it here and pinned to the top of your notes."
+            action={<button className="btn btn-secondary" onClick={() => navigate('all')}>Browse all notes</button>}
+          />
+        )
+      }
+
+      return (
+        <EmptyState
+          icon={NotebookPen}
+          title="Your first note awaits"
+          text="Capture an idea, a to-do list or lecture notes. Markdown, tags and colors are all supported."
+          action={
+            <button className="btn btn-primary btn-lg" onClick={() => openEditor()}>
+              <Plus size={18} /> Create a note
+            </button>
+          }
+        />
+      )
     }
 
-    setShowDeleteConfirm(false)
-    setPendingDeleteId(null)
-  }
+    if (view === 'all' && pinnedSection.length > 0 && otherSection.length > 0)
+    {
+      return (
+        <LayoutGroup>
+          <div className="section-label"><Star size={13} fill="currentColor" /> Important</div>
+          {renderGrid(pinnedSection, 'pinned')}
+          <div className="section-gap" />
+          <div className="section-label" style={{ color: 'var(--text-3)' }}>Other notes</div>
+          {renderGrid(otherSection, 'others')}
+        </LayoutGroup>
+      )
+    }
 
-  // ================= GUARD =================
-  if (!user)
-  {
-    return (
-      <div style={{
-        height: '100vh',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        fontSize: 18
-      }}>
-        Please login to continue.
-      </div>
-    )
-  }
-
-  const pageStyle =
-  {
-    background: isDark ? '#121212' : '#f5f6fa',
-    minHeight: '100vh',
-    color: isDark ? '#fff' : '#111'
-  }
-
-  const container =
-  {
-    maxWidth: 1100,
-    margin: '0 auto',
-    padding: '0 20px'
+    return renderGrid(visible, view)
   }
 
   return (
-    <div style={pageStyle}>
-
-      <Header
-        search={search}
-        setSearch={setSearch}
-        allTags={allTags}
-        selectedTags={selectedTags}
-        toggleTag={tag =>
-        {
-          setSelectedTags(prev =>
-            prev.includes(tag)
-              ? prev.filter(t => t !== tag)
-              : [...prev, tag]
-          )
-        }}
-        clearTagFilters={() => setSelectedTags([])}
-        setUser={setUser}
+    <div className={`shell${collapsed ? ' collapsed' : ''}${drawerOpen ? ' drawer-open' : ''}`}>
+      <Sidebar
+        view={view}
+        onNavigate={navigate}
+        counts={counts}
+        tags={tagStats}
+        activeTags={activeTags}
+        onToggleTag={toggleTag}
+        onClearTags={() => setActiveTags([])}
+        onNew={() => openEditor()}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsedPref(collapsed ? 'open-forced' : 'collapsed')}
         user={user}
-        onOpenSessions={() => setShowSessions(true)}
+        onOpenSessions={() => { setDrawerOpen(false); setSessionsOpen(true) }}
+        onLogout={() => setLogoutOpen(true)}
       />
 
-      <div style={{
-        ...container,
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginTop: 25
-      }}>
+      <AnimatePresence>
+        {drawerOpen && isMobile && (
+          <motion.div
+            className="drawer-overlay"
+            onClick={() => setDrawerOpen(false)}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          />
+        )}
+      </AnimatePresence>
 
-        <h2 style={{ margin: 0, fontWeight: 800 }}>
-          My Notes
-        </h2>
+      <div className="main">
+        <Topbar
+          ref={searchRef}
+          search={search}
+          setSearch={setSearch}
+          scrolled={scrolled}
+          onOpenDrawer={() => setDrawerOpen(true)}
+          placeholder={view === 'bin' ? 'Search the bin…' : 'Search notes, content or tags…'}
+        />
 
-        <button
-          onClick={() =>
-          {
-            setEditorMode('add')
-            setEditorNoteId(null)
-            setEditorOpen(true)
-          }}
-          style={{
-            background: 'linear-gradient(135deg,#e53935,#ff6b6b)',
-            color: '#fff',
-            border: 'none',
-            padding: '10px 16px',
-            borderRadius: 12,
-            fontWeight: 700,
-            cursor: 'pointer',
-            boxShadow: '0 8px 20px rgba(229,57,53,0.25)'
-          }}
-        >
-          + Add Note
-        </button>
+        <main className="content">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={view}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
+            >
+              <div className="page-head">
+                <div>
+                  <div className="page-eyebrow">
+                    {view === 'all' && <><CalendarDays size={14} /> {greeting()}, {user.username} · {format(new Date(), 'EEEE, MMM d')}</>}
+                    {view === 'important' && <><Star size={14} /> Starred notes, always at the top</>}
+                    {view === 'bin' && <><Trash2 size={14} /> Deleted notes</>}
+                  </div>
+                  <h1 className="page-title">
+                    {titles[view]}
+                    <span className="count">
+                      {view === 'bin' ? visibleBin.length : visible.length}
+                    </span>
+                  </h1>
+                </div>
 
+                {view !== 'bin' && (
+                  <ViewTools sort={sort} setSort={setSort} layout={layout} setLayout={setLayout} />
+                )}
+              </div>
+
+              {view !== 'bin' && activeTags.length > 0 && (
+                <motion.div className="filter-row" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
+                  <span className="label">Filtered by</span>
+                  <AnimatePresence initial={false}>
+                    {activeTags.map(t => (
+                      <motion.span
+                        key={t}
+                        layout
+                        className="chip active"
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.8 }}
+                      >
+                        #{t}
+                        <button className="chip-remove" onClick={() => toggleTag(t)} aria-label={`Remove filter ${t}`}>
+                          <X size={11} strokeWidth={3} />
+                        </button>
+                      </motion.span>
+                    ))}
+                  </AnimatePresence>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setActiveTags([])}>Clear all</button>
+                </motion.div>
+              )}
+
+              {view === 'bin' ? <BinView notes={visibleBin} search={q} /> : renderNotes()}
+            </motion.div>
+          </AnimatePresence>
+        </main>
       </div>
 
-      <main style={{ paddingTop: 30 }}>
-        <div style={container}>
+      <motion.button
+        className="fab"
+        onClick={() => openEditor()}
+        whileTap={{ scale: 0.9 }}
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ type: 'spring', stiffness: 400, damping: 20, delay: 0.3 }}
+        aria-label="New note"
+      >
+        <Plus size={26} strokeWidth={2.5} />
+      </motion.button>
 
-          <NoteList
-            notes={filteredNotes}
-
-            onCardClick={(id) =>
-            {
-              const note = notes.find(n => n.id === id)
-              if (!note) return
-
-              setEditorMode('edit')
-              setEditorNoteId(id)
-              setEditorOpen(true)
-            }}
-
-            hoveredNoteId={hoveredNoteId}
-            setHoveredNoteId={setHoveredNoteId}
-
-            onDragStart={(id) =>
-            {
-              console.log("DRAG START:", id)
-              setDraggingId(id)
-            }}
-
-            onDragEnd={() =>
-            {
-              console.log("DRAG END")
-              setDraggingId(null)
-            }}
-
-            draggingId={draggingId}
-
-            onTagClick={() => {}}
-          />
-
-        </div>
-      </main>
-
-      <FloatingBin
-        isActive={binOpen}
-        onClick={() => setBinOpen(true)}
-
+      <DropZone
+        visible={draggingId !== null}
         onDrop={(id) =>
         {
-          console.log("Deleting:", id)
-
-          if (!id) return
-
-          setPendingDeleteId(id)
-          setShowDeleteConfirm(true)
+          setDraggingId(null)
+          handleDelete(id)
         }}
       />
 
-      {binOpen && (
-        <BinModal
-          open={binOpen}
-          onClose={() => setBinOpen(false)}
-        />
-      )}
-
-      {showSessions && (
-        <div
-          onClick={() => setShowSessions(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: isDark ? '#0e0e10' : '#f3f4f6',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            padding: 20,
-            zIndex: 99999
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: 600,
-              maxHeight: '80vh',
-              overflowY: 'auto',
-              background: isDark ? '#18181b' : '#fff',
-              borderRadius: 18,
-              padding: 24,
-              border: isDark ? '1px solid #2a2a2a' : '1px solid #e5e7eb'
-            }}
-          >
-            <SessionHistory user={user} />
-
-            <button
-              onClick={() => setShowSessions(false)}
-              style={{
-                marginTop: 16,
-                width: '100%',
-                padding: 10,
-                borderRadius: 12,
-                border: 'none',
-                background: 'linear-gradient(135deg,#e53935,#ff6b6b)',
-                color: '#fff',
-                fontWeight: 700
-              }}
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
-
-      <ConfirmModal
-        open={showDeleteConfirm}
-        title="Delete note?"
-        message="Are you sure?"
-        confirmText="Delete"
-        cancelText="Cancel"
-        onConfirm={handleDelete}
-        onCancel={() =>
-        {
-          setShowDeleteConfirm(false)
-          setPendingDeleteId(null)
-        }}
+      <NoteEditor
+        open={editor.open}
+        noteId={editor.noteId}
+        sessionKey={editor.key}
+        allTags={allTagNames}
+        onClose={closeEditor}
       />
 
-      <NoteEditorModal
-        open={editorOpen}
-        mode={editorMode}
-        initialNote={editorNote || { title: '', contentMd: '', color: '', tags: [] }}
-        onSave={(data) =>
-        {
-          if (editorMode === 'add') addNote(data)
-          else updateNote(editorNote.id, data)
+      <SessionsModal open={sessionsOpen} onClose={() => setSessionsOpen(false)} user={user} />
 
-          setEditorOpen(false)
-        }}
-        onRequestClose={() => setEditorOpen(false)}
+      <ConfirmDialog
+        open={logoutOpen}
+        icon={LogOut}
+        danger={false}
+        title="Log out?"
+        message="You’ll need to sign in again to see your notes."
+        confirmText="Log out"
+        onConfirm={logout}
+        onCancel={() => setLogoutOpen(false)}
       />
-
     </div>
   )
 }

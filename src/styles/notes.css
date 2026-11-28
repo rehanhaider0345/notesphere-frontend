@@ -1,0 +1,515 @@
+/* =========================================================
+   Notes grid, note cards, skeletons, empty states, drop zone
+   ========================================================= */
+
+.notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.notes-grid.list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.section-label svg {
+  color: var(--gold);
+}
+
+.section-gap {
+  height: 30px;
+}
+
+/* ---------------- Note card ---------------- */
+.note-card {
+  --note: var(--text-3);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 170px;
+  max-height: 340px;
+  padding: 18px 18px 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: box-shadow 0.25s var(--ease), border-color 0.25s var(--ease), background-color 0.25s var(--ease);
+  outline: none;
+}
+
+.note-card.has-color {
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--note) var(--note-tint), var(--surface)) 0%, var(--surface) 78%);
+  border-color: color-mix(in srgb, var(--note) 28%, var(--border));
+}
+
+.note-card:hover,
+.note-card:focus-visible {
+  box-shadow: var(--shadow-md);
+  border-color: color-mix(in srgb, var(--note) 45%, var(--border-strong));
+}
+
+.note-card.has-color:hover {
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--note) var(--note-tint-hover), var(--surface)) 0%, var(--surface) 82%);
+}
+
+.note-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.note-card.dragging {
+  opacity: 0.45;
+  transform: scale(0.97);
+}
+
+.note-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.note-dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--note);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--note) 25%, transparent);
+}
+
+.note-title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.note-title.untitled {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.note-actions {
+  display: flex;
+  gap: 2px;
+  margin: -6px -8px 0 0;
+  opacity: 0;
+  transition: opacity 0.18s var(--ease);
+}
+
+.note-card:hover .note-actions,
+.note-card:focus-within .note-actions,
+.note-actions.keep {
+  opacity: 1;
+}
+
+.note-actions .icon-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.note-actions .icon-btn:hover {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.pin-btn.pinned {
+  color: var(--gold);
+  opacity: 1;
+}
+
+.pin-btn.pinned svg {
+  fill: var(--gold);
+}
+
+.note-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 14px;
+  /* fade the overflow instead of hard cut */
+  mask-image: linear-gradient(180deg, #000 70%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent);
+}
+
+.note-body .md {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.note-body .md pre {
+  padding: 8px 10px;
+}
+
+.note-body .md h1,
+.note-body .md h2,
+.note-body .md h3 {
+  font-size: 1.05em;
+  margin-top: 0.4em;
+}
+
+.note-body .empty {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.note-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  min-height: 26px;
+}
+
+.note-tags {
+  display: flex;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+.note-card .chip {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  border-color: var(--border);
+  height: 24px;
+  font-size: 11.5px;
+}
+
+.note-card .chip:hover {
+  color: var(--accent);
+  border-color: var(--accent-soft-2);
+}
+
+.note-date {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.note-card .menu {
+  top: 34px;
+  right: -4px;
+}
+
+/* List view */
+.notes-grid.list .note-card {
+  min-height: 0;
+  max-height: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+}
+
+.notes-grid.list .note-head {
+  margin: 0;
+  flex: 0 0 34%;
+  min-width: 0;
+  align-items: center;
+}
+
+.notes-grid.list .note-dot {
+  margin-top: 0;
+}
+
+.notes-grid.list .note-title {
+  font-size: 16px;
+  -webkit-line-clamp: 1;
+}
+
+.notes-grid.list .note-body {
+  max-height: 22px;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.notes-grid.list .note-body .md {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notes-grid.list .note-body .md > * {
+  display: inline;
+  margin: 0 6px 0 0;
+}
+
+.notes-grid.list .note-body .md :is(pre, table, ul, ol) {
+  display: none;
+}
+
+.notes-grid.list .note-foot {
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.notes-grid.list .note-tags {
+  max-width: 200px;
+}
+
+.notes-grid.list .note-actions {
+  margin: 0;
+  order: 5;
+}
+
+@media (max-width: 760px) {
+  .notes-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 12px;
+  }
+
+  .note-card {
+    min-height: 150px;
+    max-height: 280px;
+    padding: 14px 14px 12px;
+    border-radius: var(--r-md);
+  }
+
+  .note-title {
+    font-size: 16.5px;
+  }
+
+  .note-actions {
+    opacity: 1;
+  }
+
+  .note-actions .hide-touch {
+    display: none;
+  }
+
+  .notes-grid.list .note-head {
+    flex-basis: auto;
+    flex: 1;
+  }
+
+  .notes-grid.list .note-body,
+  .notes-grid.list .note-tags {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .notes-grid:not(.list) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------------- Bin card ---------------- */
+.bin-card {
+  cursor: default;
+  min-height: 0;
+}
+
+.bin-card .note-title {
+  font-size: 17px;
+}
+
+.bin-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 12px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.bin-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.bin-actions .btn {
+  flex: 1;
+}
+
+.bin-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 22px;
+  border-radius: var(--r-md);
+  font-size: 14px;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+}
+
+.bin-banner svg {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+/* ---------------- Skeleton card ---------------- */
+.skeleton-card {
+  min-height: 190px;
+  padding: 18px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------------- Empty state ---------------- */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 64px 20px 40px;
+}
+
+.empty-art {
+  position: relative;
+  width: 168px;
+  height: 140px;
+  margin-bottom: 26px;
+}
+
+.empty-art .sheet {
+  position: absolute;
+  width: 104px;
+  height: 128px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.empty-art .sheet i {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--surface-3);
+}
+
+.empty-art .sheet i:first-child {
+  width: 60%;
+  height: 9px;
+  background: var(--accent-soft-2);
+}
+
+.empty-art .s1 {
+  left: 6px;
+  top: 10px;
+  transform: rotate(-9deg);
+}
+
+.empty-art .s2 {
+  right: 6px;
+  top: 4px;
+  transform: rotate(7deg);
+}
+
+.empty-art .badge {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  color: #fff;
+  background: var(--accent-grad);
+  box-shadow: var(--shadow-accent);
+}
+
+.empty-state h3 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.empty-state p {
+  margin: 0 0 22px;
+  max-width: 360px;
+  color: var(--text-2);
+}
+
+/* ---------------- Drop-to-bin zone ---------------- */
+.dropzone {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 26px 14px 16px;
+  border-radius: var(--r-full);
+  background: var(--surface-glass);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border: 1.5px dashed var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  font-weight: 600;
+  color: var(--text-2);
+  transition: border-color 0.18s var(--ease), color 0.18s var(--ease), background-color 0.18s var(--ease);
+}
+
+.dropzone .dz-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  transition: transform 0.2s var(--ease-spring), background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.dropzone.over {
+  border-color: var(--danger);
+  border-style: solid;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+
+.dropzone.over .dz-icon {
+  transform: scale(1.15) rotate(-8deg);
+  background: var(--danger);
+  color: #fff;
+}

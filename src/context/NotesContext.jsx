@@ -1,269 +1,236 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import API_BASE from '../config/api'
 
 const NotesContext = createContext()
 
+// ================= HELPERS =================
+const readJson = async (res) =>
+{
+  const text = await res.text()
+  try
+  {
+    return JSON.parse(text)
+  }
+  catch
+  {
+    console.log('INVALID JSON:', text)
+    return null
+  }
+}
+
+const post = async (path, body) =>
+{
+  const res = await fetch(`${API_BASE}/${path}`,
+  {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  return readJson(res)
+}
+
+const parseTags = (tags) =>
+  Array.isArray(tags)
+    ? tags
+    : typeof tags === 'string' && tags.length > 0
+      ? tags.split(',').map(t => t.trim()).filter(Boolean)
+      : []
+
+const formatNote = (n) => ({
+  id: Number(n.note_id),
+  title: n.title || '',
+  contentMd: n.content || '',
+  color: n.color || '',
+  createdAt: n.created_at || null,
+  updatedAt: n.updated_at || n.created_at || null,
+  deletedAt: n.deleted_at || null,
+  pinned: String(n.is_pinned) === '1',
+  tags: parseTags(n.tags)
+})
+
+// ================= PROVIDER =================
 export function NotesProvider({ children, user })
 {
   const [notes, setNotes] = useState([])
   const [binNotes, setBinNotes] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [binLoading, setBinLoading] = useState(true)
 
-  const getUserId = useCallback(() => user?.user_id || user?.id, [user])
+  const uid = user?.user_id || user?.id || null
 
-  // ================= SAFE JSON =================
-  const safeJson = async (res) =>
+  const fetchNotes = useCallback(async () =>
   {
-    const text = await res.text()
-
-    try
-    {
-      return JSON.parse(text)
-    }
-    catch
-    {
-      console.log("INVALID JSON:", text)
-      return null
-    }
-  }
-
-  // ================= FORMAT =================
-  const formatNote = (n) => ({
-    id: n.note_id,
-    title: n.title,
-    contentMd: n.content,
-    color: n.color,
-    createdAt: n.created_at,
-    updatedAt: n.updated_at,
-    deletedAt: n.deleted_at || null,
-
-    tags: Array.isArray(n.tags)
-      ? n.tags
-      : typeof n.tags === "string" && n.tags.length > 0
-        ? n.tags.split(',').map(t => t.trim()).filter(Boolean)
-        : []
-  })
-
-  // ================= FETCH NOTES =================
-  const fetchNotes = useCallback(async (userId) =>
-  {
-    const uid = userId || getUserId()
-
-    if (!uid)
-    {
-      setNotes([])
-      return
-    }
-
+    if (!uid) return setNotes([])
     try
     {
       const res = await fetch(`${API_BASE}/get_notes.php?user_id=${uid}`)
-      const data = await safeJson(res)
-
-      if (!Array.isArray(data))
-      {
-        setNotes([])
-        return
-      }
-
-      setNotes(data.map(formatNote))
+      const data = await readJson(res)
+      setNotes(Array.isArray(data) ? data.map(formatNote) : [])
     }
     catch (err)
     {
-      console.log("FETCH NOTES ERROR:", err)
-      setNotes([])
+      console.log('FETCH NOTES ERROR:', err)
     }
-  }, [getUserId])
-
-  // ================= FETCH BIN =================
-  const fetchBinNotes = useCallback(async (userId) =>
-  {
-    const uid = userId || getUserId()
-
-    if (!uid)
+    finally
     {
-      setBinNotes([])
-      return
+      setLoading(false)
     }
+  }, [uid])
 
+  const fetchBinNotes = useCallback(async () =>
+  {
+    if (!uid) return setBinNotes([])
     try
     {
       const res = await fetch(`${API_BASE}/get_bin_notes.php?user_id=${uid}`)
-      const data = await safeJson(res)
-
-      console.log("BIN DATA:", data)
-
-      if (!Array.isArray(data))
-      {
-        setBinNotes([])
-        return
-      }
-
-      setBinNotes(data.map(formatNote))
+      const data = await readJson(res)
+      setBinNotes(Array.isArray(data) ? data.map(formatNote) : [])
     }
     catch (err)
     {
-      console.log("BIN ERROR:", err)
-      setBinNotes([])
+      console.log('BIN ERROR:', err)
     }
-  }, [getUserId])
+    finally
+    {
+      setBinLoading(false)
+    }
+  }, [uid])
 
-  // ================= LOAD =================
   useEffect(() =>
   {
-    const uid = getUserId()
-
+    setNotes([])
+    setBinNotes([])
+    setLoading(true)
+    setBinLoading(true)
     if (uid)
     {
-      fetchNotes(uid)
-      fetchBinNotes(uid)
+      fetchNotes()
+      fetchBinNotes()
     }
-    else
-    {
-      setNotes([])
-      setBinNotes([])
-    }
-  }, [fetchNotes, fetchBinNotes, getUserId])
+  }, [uid, fetchNotes, fetchBinNotes])
 
   // ================= ADD =================
+  // Returns the new note id (or null on failure)
   const addNote = async (note) =>
   {
-    const uid = getUserId()
-    if (!uid) return
-
-    await fetch(`${API_BASE}/add_note.php`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: uid,
-        title: note.title,
-        content: note.contentMd,
-        color: note.color,
-        tags: note.tags || []
-      })
+    if (!uid) return null
+    const data = await post('add_note.php', {
+      user_id: uid,
+      title: note.title || '',
+      content: note.contentMd || '',
+      color: note.color || '',
+      tags: note.tags || []
     })
 
-    await fetchNotes(uid)
+    if (data?.status !== 'success') return null
+
+    const id = Number(data.note_id)
+    if (note.pinned) await post('toggle_pin.php', { note_id: id, pinned: true })
+    await fetchNotes()
+    return id
   }
 
   // ================= UPDATE =================
-  const updateNote = async (id, updated) =>
+  const updateNote = async (id, updated, { refresh = true } = {}) =>
   {
-    const uid = getUserId()
-
-    await fetch(`${API_BASE}/update_note.php`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        note_id: id,
-        title: updated.title,
-        content: updated.contentMd,
-        color: updated.color,
-        tags: updated.tags || []
-      })
+    const data = await post('update_note.php', {
+      note_id: id,
+      title: updated.title,
+      content: updated.contentMd,
+      color: updated.color,
+      tags: updated.tags || []
     })
 
-    await fetchNotes(uid)
+    const ok = data?.status === 'success'
+
+    if (ok)
+    {
+      // Patch locally right away so the grid reflects the edit without waiting
+      setNotes(prev => prev.map(n => n.id === id
+        ? { ...n, ...updated, updatedAt: new Date().toISOString() }
+        : n))
+      if (refresh) fetchNotes()
+    }
+
+    return ok
   }
 
-  // ================= DELETE =================
-  const deleteNote = async (noteId) =>
+  // ================= PIN (optimistic) =================
+  const togglePin = async (id) =>
   {
-    const uid = getUserId()
+    const note = notes.find(n => n.id === id)
+    if (!note) return null
+    const next = !note.pinned
 
-    try
+    setNotes(prev => prev.map(n => n.id === id ? { ...n, pinned: next } : n))
+    const data = await post('toggle_pin.php', { note_id: id, pinned: next })
+
+    if (data?.status !== 'success')
     {
-      console.log("Deleting note:", noteId)
-
-      const res = await fetch(`${API_BASE}/delete_note.php`,
-      {
-        method: "POST",
-        headers:
-        {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          note_id: noteId
-        })
-      })
-
-      const text = await res.text()
-      console.log("DELETE RESPONSE:", text)
-
-      let data
-
-      try
-      {
-        data = JSON.parse(text)
-      }
-      catch
-      {
-        console.log("Invalid JSON:", text)
-        return
-      }
-
-      if (data.status === "success")
-      {
-        setNotes(prev => prev.filter(n => n.id !== noteId))
-
-        await fetchBinNotes(uid)
-
-        console.log("Deleted ✅")
-      }
-      else
-      {
-        console.log("Delete failed:", data.message)
-      }
+      setNotes(prev => prev.map(n => n.id === id ? { ...n, pinned: !next } : n))
+      return null
     }
-    catch (err)
+    return next
+  }
+
+  // ================= MOVE TO BIN =================
+  const deleteNote = async (id) =>
+  {
+    const removed = notes.find(n => n.id === id)
+    setNotes(prev => prev.filter(n => n.id !== id))
+
+    const data = await post('delete_note.php', { note_id: id })
+
+    if (data?.status !== 'success')
     {
-      console.log("DELETE ERROR:", err)
+      if (removed) setNotes(prev => [removed, ...prev])
+      return false
     }
+
+    fetchBinNotes()
+    return true
   }
 
   // ================= RESTORE =================
   const restoreNote = async (id) =>
   {
-    const uid = getUserId()
-
-    await fetch(`${API_BASE}/restore_note.php`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ note_id: id })
-    })
-
-    await fetchNotes(uid)
-    await fetchBinNotes(uid)
+    setBinNotes(prev => prev.filter(n => n.id !== id))
+    const data = await post('restore_note.php', { note_id: id })
+    await Promise.all([fetchNotes(), fetchBinNotes()])
+    return data?.status === 'restored'
   }
 
   // ================= DELETE FOREVER =================
   const deleteForever = async (id) =>
   {
-    const uid = getUserId()
-
-    await fetch(`${API_BASE}/permanent_delete.php`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ note_id: id })
-    })
-
-    await fetchNotes(uid)
-    await fetchBinNotes(uid)
+    setBinNotes(prev => prev.filter(n => n.id !== id))
+    const data = await post('permanent_delete.php', { note_id: id })
+    await fetchBinNotes()
+    return data?.status === 'deleted_permanently'
   }
 
-  // ================= CONTEXT =================
+  const emptyBin = async () =>
+  {
+    const ids = binNotes.map(n => n.id)
+    setBinNotes([])
+    await Promise.all(ids.map(id => post('permanent_delete.php', { note_id: id })))
+    await fetchBinNotes()
+    return ids.length
+  }
+
   return (
     <NotesContext.Provider value={{
       notes,
       binNotes,
+      loading,
+      binLoading,
       addNote,
       updateNote,
+      togglePin,
       deleteNote,
       restoreNote,
       deleteForever,
+      emptyBin,
       fetchBinNotes,
       refreshNotes: fetchNotes
     }}>
