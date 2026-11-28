@@ -16,6 +16,7 @@ import { useNotes } from './context/NotesContext'
 import { useToast } from './context/ToastContext'
 import { parseDate, greeting } from './utils/format'
 import API_BASE from './config/api'
+import { currentSessionId, clearSession } from './utils/session'
 
 const usePersisted = (key, initial) =>
 {
@@ -198,7 +199,7 @@ function App({ user, setUser })
 
   const logout = async () =>
   {
-    const sessionId = localStorage.getItem('session_id')
+    const sessionId = currentSessionId()
     try
     {
       if (sessionId)
@@ -214,8 +215,7 @@ function App({ user, setUser })
     {
       console.log('Logout API error:', err)
     }
-    localStorage.removeItem('user')
-    localStorage.removeItem('session_id')
+    clearSession()
     setUser(null)
   }
 

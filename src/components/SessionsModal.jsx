@@ -5,6 +5,7 @@ import Modal from './ui/Modal'
 import { longDate, relative } from '../utils/format'
 import { useToast } from '../context/ToastContext'
 import API_BASE from '../config/api'
+import { currentSessionId } from '../utils/session'
 
 const describeDevice = (ua = '') =>
 {
@@ -35,7 +36,7 @@ export default function SessionsModal({ open, onClose, user })
   const toast = useToast()
   const [sessions, setSessions] = useState([])
   const [loading, setLoading] = useState(true)
-  const currentId = String(localStorage.getItem('session_id') || '')
+  const currentId = String(currentSessionId() || '')
 
   useEffect(() =>
   {

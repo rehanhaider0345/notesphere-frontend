@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useTheme } from './context/ThemeContext'
 import API_BASE from './config/api'
+import { saveSession } from './utils/session'
 import logo from './assets/logo.png'
 
 const safeParse = (text, fallback = null) =>
@@ -98,6 +99,7 @@ function Auth({ onAuthSuccess })
   const [message, setMessage] = useState(null) // { type: 'error' | 'ok', text }
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [remember, setRemember] = useState(false)
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value })
 
@@ -144,8 +146,7 @@ function Auth({ onAuthSuccess })
       {
         // never keep the password in the browser
         const { password, ...safeUser } = data.user
-        localStorage.setItem('user', JSON.stringify(safeUser))
-        localStorage.setItem('session_id', data.session_id)
+        saveSession(safeUser, data.session_id, remember)
 
         try
         {
@@ -304,6 +305,21 @@ function Auth({ onAuthSuccess })
                 </button>
               </div>
             </div>
+
+            {isLogin && (
+              <label className="remember">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                />
+                <span className="remember-box" aria-hidden="true" />
+                <span>
+                  Remember me for 7 days
+                  <small>Only on your own device. Otherwise you’re signed out when the tab closes.</small>
+                </span>
+              </label>
+            )}
 
             <AnimatePresence>
               {message && (

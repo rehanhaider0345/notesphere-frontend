@@ -253,6 +253,70 @@
   border-color: color-mix(in srgb, var(--success) 22%, transparent);
 }
 
+.remember {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.remember input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.remember small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.remember-box {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+
+.remember:hover .remember-box {
+  border-color: var(--text-3);
+}
+
+.remember input:focus-visible + .remember-box {
+  box-shadow: 0 0 0 4px var(--accent-soft-2);
+  border-color: var(--accent);
+}
+
+.remember input:checked + .remember-box {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.remember input:checked + .remember-box::after {
+  content: '';
+  width: 4px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
 .auth-switch {
   margin-top: 22px;
   text-align: center;
