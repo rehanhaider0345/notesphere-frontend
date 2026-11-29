@@ -18,7 +18,9 @@ A full-stack note-taking app with Markdown, tags, starred notes, autosave and li
 ![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-46E3B7?logo=render&logoColor=black)
 
-<img src="docs/screenshots/dashboard-light.png" alt="NoteSphere dashboard in light mode" width="100%" />
+<img src="docs/tour.gif" alt="Tour of NoteSphere: dashboard, editor, Markdown preview, dark mode, card menu and list view" width="100%" />
+
+<sub>Dashboard → editor → Markdown preview → dark mode → card actions → list view</sub>
 
 </div>
 
@@ -26,9 +28,9 @@ A full-stack note-taking app with Markdown, tags, starred notes, autosave and li
 
 ## Screenshots
 
-| Dark mode | Login |
+| Light mode | Dark mode |
 |---|---|
-| <img src="docs/screenshots/dashboard-dark.png" alt="Dashboard in dark mode" /> | <img src="docs/screenshots/login.png" alt="Login screen" /> |
+| <img src="docs/screenshots/dashboard-light.png" alt="Dashboard in light mode" /> | <img src="docs/screenshots/dashboard-dark.png" alt="Dashboard in dark mode" /> |
 
 | Editor: write | Editor: preview |
 |---|---|
@@ -37,6 +39,10 @@ A full-stack note-taking app with Markdown, tags, starred notes, autosave and li
 | Card actions | List view |
 |---|---|
 | <img src="docs/screenshots/card-menu.png" alt="Note card action menu with color picker" /> | <img src="docs/screenshots/list-view.png" alt="Notes in list view" /> |
+
+| Sign in |
+|:---:|
+| <img src="docs/screenshots/login.png" alt="Login screen" width="70%" /> |
 
 | Mobile | Mobile menu |
 |---|---|
